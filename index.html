@@ -826,7 +826,7 @@ main.wide{max-width:1120px}
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.MiniXLSX = api;
 })(this);
 </script>
-<script>// UC・VDZ 多施設研究 入力アプリ：処方歴（処方日ごとの4剤）と日付の読み取り（アプリ v11＝ver.1.6、2026-12-18。v12＝ver.1.7、2026-12-21：レクタブルを使用量（本/日・本/週）×日数に、次の処方日の目安）
+<script>// UC・VDZ 多施設研究 入力アプリ：処方歴（処方日ごとの4剤）と日付の読み取り（アプリ v11＝ver.1.6、2026-12-18。v12＝ver.1.7、2026-12-21：レクタブルを使用回数（回/日・回/週）×日数に、次の処方日の目安）
 // 処方日×4剤（PSL・コレチメント・レクタブル・カログラ）の表から、薬ごとの「治療のまとまり」を作る。
 // CRF の項目（③過去の治療・④最後の治療）への書き込みは app.js（rxApply）が行う。ここは DOM を使わない純粋な関数だけ（node でテストする）。
 (function (root) {
@@ -874,7 +874,7 @@ main.wide{max-width:1120px}
   // ---------------------------------------------------------------- 処方歴 → 治療のまとまり
   // rows: [{ id, d: "YYYY-MM-DD", psl: [{ q: "30", n: "14" }, ...], brk: bool, bud: "14", rb: "14", rn: "14", caro: "28" }]
   //   psl：1回の処方の中の段（1日量 mg × 日数。最後の段は日数を省ける＝次の処方日まで続く）。brk＝この処方日から PSL を新しい治療として区切る（維持量中の再燃で増量）
-  //   bud：コレチメントの処方日数、rr/ru/rn：レクタブルの使用量（本）／単位（"d"＝本/日・"w"＝本/週、既定は日）／日数（v12。v11 の rb＝本数 は app.js で読み替え）、caro：カログラの処方日数
+  //   bud：コレチメントの処方日数、rr/ru/rn：レクタブルの使用回数／単位（"d"＝回/日・"w"＝回/週、既定は日）／日数（v12。v11 の rb＝本数 は app.js で読み替え）、caro：カログラの処方日数
   // vdz：VDZ開始日（ISO）。VDZ開始日の処方（V0 の行）も rows に入れてよい（VDZ開始日以降に始まった治療は「最後の治療」にしない）
   // 返り値：{ psl: [course], bud, rect, caro, issues: [{ row, msg }] }。course は古い順
   const DRUGS = ["psl", "bud", "rect", "caro"];
@@ -959,12 +959,13 @@ main.wide{max-width:1120px}
       return n;
     };
     const bud = simple("bud", r => days(r, "bud", "コレチメント"));
-    // レクタブル（v12）：使用量 rr（本/日 または 本/週。ru＝"w" で週）＋日数 rn。使用量を省くと 1本/日。本数＝使用量×日数（週なら ÷7）
+    // レクタブル（v12）：使用回数 rr（回/日 または 回/週。ru＝"w" で週）＋日数 rn。回数を省くと 2回/日（添付文書の用法：1回1プッシュ1日2回）。
+    //   その処方の使用回数＝回数×日数（週なら ÷7）。本数（1本＝14回）への換算は app.js（rect_n＝切り上げ）
     const blank = v => v == null || String(v).trim() === "";
     const rectDays = r => {
       const a = blank(r.rr) ? undefined : num(r.rr), n = blank(r.rn) ? undefined : num(r.rn);
       if (a === undefined && n === undefined) return undefined;
-      if (a === null || (a !== undefined && !(a > 0))) { issues.push({ row: r.id, msg: "レクタブルの使用量（本/日・本/週）は 0 より大きい数で入れてください" }); return null; }
+      if (a === null || (a !== undefined && !(a > 0))) { issues.push({ row: r.id, msg: "レクタブルの使用回数（回/日・回/週）は 0 より大きい数で入れてください" }); return null; }
       if (n === undefined) { issues.push({ row: r.id, msg: "レクタブルの日数がありません" }); return null; }
       if (n === null || n < 1 || n !== Math.round(n)) { issues.push({ row: r.id, msg: "レクタブルの日数は1以上の整数で入れてください" }); return null; }
       return n;
@@ -977,9 +978,10 @@ main.wide{max-width:1120px}
     const f = v => v != null && String(v).trim() !== "";
     return (r.psl || []).some(g => f(g.q) || f(g.n)) || f(r.bud) || f(r.rr) || f(r.rn) || f(r.caro);
   }
-  // レクタブルのその処方の本数（使用量×日数。週単位なら ÷7。使用量なし＝1本/日）
+  // レクタブルのその処方の使用回数（回数×日数。週単位なら ÷7。回数なし＝2回/日）
+  const RECT_DEFAULT = 2, RECT_PER = 14;   // 回数を省いたときの回/日、1本（レクタブル2mg注腸フォーム14回）の回数
   function rectBon(r) {
-    const a = r.rr == null || String(r.rr).trim() === "" ? 1 : num(r.rr), n = num(r.rn);
+    const a = r.rr == null || String(r.rr).trim() === "" ? RECT_DEFAULT : num(r.rr), n = num(r.rn);
     if (a == null || n == null) return 0;
     return r.ru === "w" ? a * n / 7 : a * n;
   }
@@ -1012,7 +1014,7 @@ main.wide{max-width:1120px}
   // 治療の累積投与量（mg）。limit があればその前日まで
   function cum(c, limit) { let t = 0; for (const g of c.segs) { const e = limit != null ? Math.min(g.e, limit - 1) : g.e; if (e >= g.s) t += g.q * (e - g.s + 1); } return t; }
 
-  root.CRFRx = { parseDate, wareki, slash, ser, iso, num, derive, split, doseOn, incAfterDec, cum, rowHasDrug, rowDays, rectBon, DRUGS };
+  root.CRFRx = { parseDate, wareki, slash, ser, iso, num, derive, split, doseOn, incAfterDec, cum, rowHasDrug, rowDays, rectBon, RECT_DEFAULT, RECT_PER, DRUGS };
 })(typeof window !== "undefined" ? window : globalThis);
 </script>
 <script>// UC・VDZ 多施設研究 症例データ入力アプリ（画面）
@@ -1785,7 +1787,7 @@ main.wide{max-width:1120px}
       (hasPsl && id !== "vdz" && seen.psl ? `<button type="button" class="tiny ${r.brk ? "on" : ""}" data-act="rxbrk" data-row="${id}" tabindex="-1" title="維持量の内服中に再燃して増量したときなど、この日から新しい PSL 治療として数える">${r.brk ? "✓ " : ""}ここから新しい治療</button>` : "") + `</span>`;
     return `<div class="c-psl"><span class="lab">PSL</span>${psl}</div>
       <div class="c-bud"><span class="lab">コレチメント</span><input type="text" inputmode="numeric" class="n2" data-rx="${id}.bud" value="${v("bud")}" aria-label="コレチメント 日数"${D}><small>日</small>${bb("bud")}</div>
-      <div class="c-rect"><span class="lab">レクタブル</span><input type="text" inputmode="decimal" class="n2" data-rx="${id}.rr" value="${v("rr")}" aria-label="レクタブル 使用量（本）"${f(r.rn) && !f(r.rr) ? ` placeholder="1" title="空欄＝1本/日"` : ""}${D}><select class="ru" data-rx="${id}.ru" aria-label="レクタブル 使用量の単位" tabindex="-1"${D}><option value="d"${r.ru !== "w" ? " selected" : ""}>本/日</option><option value="w"${r.ru === "w" ? " selected" : ""}>本/週</option></select><input type="text" inputmode="numeric" class="n2" data-rx="${id}.rn" value="${v("rn")}" aria-label="レクタブル 日数"${D}><small>日</small>${bb("rect")}</div>
+      <div class="c-rect"><span class="lab">レクタブル</span><input type="text" inputmode="decimal" class="n2" data-rx="${id}.rr" value="${v("rr")}" aria-label="レクタブル 使用回数"${f(r.rn) && !f(r.rr) ? ` placeholder="${X.RECT_DEFAULT}" title="空欄＝${X.RECT_DEFAULT}回/日（1回1プッシュ1日2回）"` : ""}${D}><select class="ru" data-rx="${id}.ru" aria-label="レクタブル 使用回数の単位" tabindex="-1"${D}><option value="d"${r.ru !== "w" ? " selected" : ""}>回/日</option><option value="w"${r.ru === "w" ? " selected" : ""}>回/週</option></select><input type="text" inputmode="numeric" class="n2" data-rx="${id}.rn" value="${v("rn")}" aria-label="レクタブル 日数"${D}><small>日</small>${bb("rect")}</div>
       <div class="c-caro"><span class="lab">カログラ</span><input type="text" inputmode="numeric" class="n2" data-rx="${id}.caro" value="${v("caro")}" aria-label="カログラ 日数"${D}><small>日</small>${bb("caro")}</div>`;
   }
   function rxTable(rec, E) {
@@ -1793,8 +1795,8 @@ main.wide{max-width:1120px}
     const list = rxRowsSorted(rx);
     const rowIss = id => iss.filter(x => x.row === id).map(x => `<p class="${x.soft ? "note warn" : "err"}">${esc(x.msg)}</p>`).join("");
     const Dd = rxHas(rec) ? rxDerive(rec) : null, autoOf = id => Dd && Dd.auto ? Dd.auto[id] : undefined;
-    let h = `<div class="rx-help"><b>入れ方</b>：1行＝1回の処方日。出た薬の欄だけ入れます。PSL は1日量（mg）を入れます。日数は省けます：省くと<b>次の処方日（表の次の行。なければ VDZ開始日）の前日まで同じ量で続いた</b>とみなし、次の行に PSL がなければそこで中止です（計算した日数を薄い字で表示）。次の受診で PSL が出ていないのに飲み続けていた（長めに処方した）とき・途中でやめたときは日数を入れます。1回の処方の中で減量するときは「＋段」で段を足します（例 20 mg×7日 → 15 mg（日数省略＝次の処方日まで））。コレチメント・カログラは日数、レクタブルは使用量（本/日。週に何回かの使い方なら単位を「本/週」に）と日数（使用量を省くと 1本/日）。中止は、処方が切れた（日数が終わった）ことで表します（PSL は 0 mg の段でも可）。前の処方の途中で新しい処方が出たら、その日から新しい処方に切り替わったとみなします。日数で入れた処方が切れてから次の処方までの空きが PSL ${RX_GAP.psl}日、コレチメント・レクタブル・カログラ ${RX_GAP.bud}日以内なら同じ治療の続き、それより空けば別の治療です（行の「新しい治療」で手で区切れます）。<br>日付は 2020/1/1・20200101・R2.1.1・令和2年1月1日 のように打てます（年を省いた 3/1 は前の行の年）。Enter で次の欄へ、最後の欄で Enter を押すと次の行が増えます。<b>次の行の処方日には「前の行の処方日＋日数」が先に入ります</b>（「自動」の印。カルテの次の処方日と違えば打ち直すか、カレンダーで選び直します）。</div>`;
-    h += `<div class="rx-t"><div class="rx-h"><span>処方日</span><span>PSL（1日量×日数、日数は省略可）</span><span>コレチメント</span><span>レクタブル（使用量×日数）</span><span>カログラ</span><span></span></div>`;
+    let h = `<div class="rx-help"><b>入れ方</b>：1行＝1回の処方日。出た薬の欄だけ入れます。PSL は1日量（mg）を入れます。日数は省けます：省くと<b>次の処方日（表の次の行。なければ VDZ開始日）の前日まで同じ量で続いた</b>とみなし、次の行に PSL がなければそこで中止です（計算した日数を薄い字で表示）。次の受診で PSL が出ていないのに飲み続けていた（長めに処方した）とき・途中でやめたときは日数を入れます。1回の処方の中で減量するときは「＋段」で段を足します（例 20 mg×7日 → 15 mg（日数省略＝次の処方日まで））。コレチメント・カログラは日数、レクタブルは使用回数（1日何回。週に何回かの使い方なら単位を「回/週」に）と日数（回数を省くと 1日2回）。総本数は 1本＝14回 で計算します。中止は、処方が切れた（日数が終わった）ことで表します（PSL は 0 mg の段でも可）。前の処方の途中で新しい処方が出たら、その日から新しい処方に切り替わったとみなします。日数で入れた処方が切れてから次の処方までの空きが PSL ${RX_GAP.psl}日、コレチメント・レクタブル・カログラ ${RX_GAP.bud}日以内なら同じ治療の続き、それより空けば別の治療です（行の「新しい治療」で手で区切れます）。<br>日付は 2020/1/1・20200101・R2.1.1・令和2年1月1日 のように打てます（年を省いた 3/1 は前の行の年）。Enter で次の欄へ、最後の欄で Enter を押すと次の行が増えます。<b>次の行の処方日には「前の行の処方日＋日数」が先に入ります</b>（「自動」の印。カルテの次の処方日と違えば打ち直すか、カレンダーで選び直します）。</div>`;
+    h += `<div class="rx-t"><div class="rx-h"><span>処方日</span><span>PSL（1日量×日数、日数は省略可）</span><span>コレチメント</span><span>レクタブル（回数×日数）</span><span>カログラ</span><span></span></div>`;
     let prev = null, vdzDone = false, lastId = list.length ? list[list.length - 1].r.id : null;
     const vdzRow = () => {
       vdzDone = true;
@@ -1832,7 +1834,7 @@ main.wide{max-width:1120px}
       const Sx = S[p]; if (!Sx.last && !Sx.after.length) continue;
       const line = (c, tag) => {
         const end = vs != null && c.end >= vs ? "VDZ開始時も継続" : f(c.end);
-        const extra = p === "psl" ? `、最大 ${Math.max(...c.segs.map(g => g.q))} mg` : p === "rect" ? `、${c.bonPre || c.bon} 本` : "";
+        const extra = p === "psl" ? `、最大 ${Math.max(...c.segs.map(g => g.q))} mg` : p === "rect" ? `、${Math.round((c.bonPre || c.bon) * 10) / 10} 回（${Math.ceil((c.bonPre || c.bon) / X.RECT_PER)} 本）` : "";
         return `<li>${f(c.start)} 〜 ${end}${esc(extra)}　<span class="muted">${esc(tag)}</span></li>`;
       };
       h += `<div class="rx-sum"><b>${lab[p]}</b><ul>`;
@@ -1920,7 +1922,7 @@ main.wide{max-width:1120px}
   function rxEnsure(rec) {
     const rx = rec._rx = rec._rx || {};
     rx.rows = rx.rows || []; rx.vrow = rx.vrow || {}; rx.extra = rx.extra || {}; rx.own = rx.own || { vars: {}, ui: {} }; rx.kp = rx.kp || {};
-    // v12：v11 のレクタブル「本数（rb）＋日数」を「使用量（本/日）＋日数」に読み替える（本数の合計は変わらない）
+    // v12：v11 のレクタブル「本数（rb）＋日数」は「1本＝1日」の入れ方だったので、回数（回/日）＝本数÷日数＋日数に読み替える
     for (const r of rx.rows.concat([rx.vrow])) {
       if (r.rb == null) continue;
       const b = CRFCalc.toNum(r.rb), n = CRFCalc.toNum(r.rn);
@@ -2020,7 +2022,7 @@ main.wide{max-width:1120px}
       if (P.past.length > NH) { put("prior_steroid_courses", P.past.length); put("hx_older_cum", P.past.slice(NH).reduce((a, c) => a + X.cum(c), 0)); }
       for (const [pp, u, c] of SPEC.bud_hx) {
         const Sx = S[c], kk = Sx.past.length;
-        if (Sx.last) { put(c + "_start", X.iso(Sx.last.start)); if (vs == null || Sx.last.end < vs) put(c + "_end", X.iso(Sx.last.end)); if (c === "rect") put("rect_n", Math.round(Sx.last.bonPre)); }
+        if (Sx.last) { put(c + "_start", X.iso(Sx.last.start)); if (vs == null || Sx.last.end < vs) put(c + "_end", X.iso(Sx.last.end)); if (c === "rect") put("rect_n", Math.ceil(Math.round(Sx.last.bonPre * 1000) / 1000 / X.RECT_PER)); }
         if (kk) {
           const ex = CRFCalc.toNum(rx.extra[c]) || 0;
           put(u + "_use", "あり"); put(u + "_courses", kk + ex);
@@ -2408,7 +2410,7 @@ main.wide{max-width:1120px}
     {
       const rs = { name: "処方歴", widths: { A: 10, B: 12, C: 12, D: 7, E: 12, F: 9, G: 14, H: 13, I: 12, J: 12, K: 12, L: 50 }, freeze: "A4",
         cells: { A1: { v: "処方歴（入力アプリの処方日ごとの4剤の表。確認用で、結合では読みません。CRF の値はこの表から自動で作っています）", s: 2 } } };
-      ["研究ID", "処方日", "VDZ開始日の行", "PSL 段", "PSL 1日量（mg）", "PSL 日数", "ここから新しいPSL治療", "コレチメント 日数", "レクタブル 使用量（本）", "レクタブル 使用量の単位", "レクタブル 日数", "レクタブル 本数（使用量×日数）", "カログラ 日数", "表の確認事項"]
+      ["研究ID", "処方日", "VDZ開始日の行", "PSL 段", "PSL 1日量（mg）", "PSL 日数", "ここから新しいPSL治療", "コレチメント 日数", "レクタブル 使用回数", "レクタブル 回数の単位", "レクタブル 日数", "レクタブル 使用回数の計（回数×日数）", "カログラ 日数", "表の確認事項"]
         .forEach((x, j) => { rs.cells[MiniXLSX.colName(j + 1) + "3"] = { v: x, s: 2 }; });
       const nv = x => { const n = CRFCalc.toNum(x); return n == null ? (x == null ? "" : String(x)) : n; };
       let rr = 4;
@@ -2421,7 +2423,7 @@ main.wide{max-width:1120px}
           for (let k = 0; k < n; k++) {
             const g = segs[k], f = k === 0, ds = toSerial(r.d);
             const line = [rec.study_id, ds == null ? (r.d || "") : { v: ds, s: 1 }, r.id === "vdz" ? "VDZ開始日" : "", g ? k + 1 : "", g ? nv(g.q) : "", g ? nv(g.n) : "", f && r.brk ? "あり" : "",
-              f ? nv(r.bud) : "", f ? nv(r.rr) : "", f && (String(r.rr || "").trim() !== "" || String(r.rn || "").trim() !== "") ? (r.ru === "w" ? "本/週" : "本/日") : "", f ? nv(r.rn) : "",
+              f ? nv(r.bud) : "", f ? nv(r.rr) : "", f && (String(r.rr || "").trim() !== "" || String(r.rn || "").trim() !== "") ? (r.ru === "w" ? "回/週" : "回/日") : "", f ? nv(r.rn) : "",
               f && String(r.rn || "").trim() !== "" ? Math.round(X.rectBon(r) * 10) / 10 : "", f ? nv(r.caro) : "", f ? (rx.iss || []).filter(x => x.row === r.id).map(x => x.msg).join("／") : ""];
             line.forEach((x, j) => { if (x !== "" && x != null) rs.cells[MiniXLSX.colName(j + 1) + rr] = x; });
             rr++;
